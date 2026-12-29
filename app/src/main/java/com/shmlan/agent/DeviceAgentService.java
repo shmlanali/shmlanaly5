@@ -52,6 +52,7 @@ public class DeviceAgentService extends AccessibilityService {
         super.onServiceConnected();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         registerCommandReceiver();
+        showFloatingLauncher();
         sendResult("خدمة SHAMLAN Agent متصلة. أصبح التحكم الفعلي متاحاً.");
     }
 
