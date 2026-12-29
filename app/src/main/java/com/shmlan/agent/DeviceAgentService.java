@@ -554,6 +554,15 @@ public class DeviceAgentService extends AccessibilityService {
             return;
         }
 
+        String geminiPageText = normalize(collectScreenText(root));
+        if (containsAny(geminiPageText, "تسجيل الدخول", "sign in", "log in",
+                "choose an account", "اختيار حساب", "continue with google",
+                "تسجيل الدخول باستخدام google")) {
+            sendResult("افتح حسابك في تطبيق Gemini وسجّل الدخول يدوياً، ثم أعد بدء المهمة. لن أدخل بيانات الحساب نيابةً عنك.");
+            geminiAwaitingReply = false;
+            return;
+        }
+
         AccessibilityNodeInfo field = findEditable(root, true);
         if (field == null) field = findEditable(root, false);
         if (field == null) {
