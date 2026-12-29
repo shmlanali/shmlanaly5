@@ -42,7 +42,8 @@ public class DeviceAgentService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private BroadcastReceiver commandReceiver;
     private WindowManager windowManager;
-    private View approvalOverlay;\n    private View floatingOverlay;
+    private View approvalOverlay;
+    private View floatingOverlay;
     private String pendingCommand;
     private boolean receiverRegistered = false;
 
