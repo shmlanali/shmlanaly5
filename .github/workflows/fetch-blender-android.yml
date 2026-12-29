@@ -1,0 +1,29 @@
+name: Fetch Blender Android Full APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download upstream Full Standard APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          curl --fail --location --retry 3 \
+            "https://github.com/simfeo/blender/releases/download/v5.3.0-android.20261130/blender-5.3.0-android.apk" \
+            --output dist/blender-5.3.0-android.apk
+      - name: Verify SHA-256
+        run: |
+          echo "0ab0d8455f05c927a8cdeed0426171a2222a9ae98d01768f62287507f2748e1b  dist/blender-5.3.0-android.apk" | sha256sum --check
+      - name: Upload verified APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-android-full-standard
+          path: dist/blender-5.3.0-android.apk
+          if-no-files-found: error
+          retention-days: 30
