@@ -42,7 +42,7 @@ public class DeviceAgentService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private BroadcastReceiver commandReceiver;
     private WindowManager windowManager;
-    private View approvalOverlay;
+    private View approvalOverlay;\n    private View floatingOverlay;
     private String pendingCommand;
     private boolean receiverRegistered = false;
 
@@ -52,6 +52,76 @@ public class DeviceAgentService extends AccessibilityService {
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         registerCommandReceiver();
         sendResult("خدمة SHAMLAN Agent متصلة. أصبح التحكم الفعلي متاحاً.");
+    }
+
+
+    private void showFloatingLauncher() {
+        if (windowManager == null || floatingOverlay != null) return;
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(7), dp(5), dp(7), dp(5));
+        bar.setBackground(background(Color.rgb(16, 28, 39), 24, Color.rgb(114, 228, 194), 1));
+
+        Button agent = new Button(this);
+        agent.setText("SHAMLAN");
+        agent.setTextSize(11);
+        agent.setAllCaps(false);
+        agent.setTextColor(Color.WHITE);
+        agent.setBackground(background(Color.rgb(31, 52, 67), 18, Color.TRANSPARENT, 0));
+        bar.addView(agent, new LinearLayout.LayoutParams(dp(104), dp(42)));
+        agent.setOnClickListener(v -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(i);
+        });
+
+        Button gemini = new Button(this);
+        gemini.setText("Gemini");
+        gemini.setTextSize(11);
+        gemini.setAllCaps(false);
+        gemini.setTextColor(Color.rgb(9, 13, 19));
+        gemini.setBackground(background(Color.rgb(114, 228, 194), 18, Color.TRANSPARENT, 0));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(86), dp(42));
+        gp.leftMargin = dp(6);
+        bar.addView(gemini, gp);
+        gemini.setOnClickListener(v -> {
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
+                if (launch == null) {
+                    sendResult("تطبيق Gemini غير مثبت أو غير ظاهر للنظام.");
+                    return;
+                }
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                sendResult("افتح Gemini Live وابدأ مشاركة الشاشة بنفسك.");
+            } catch (Exception e) {
+                sendResult("تعذر فتح Gemini؛ افتحه يدوياً.");
+            }
+        });
+
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.y = dp(8);
+        try {
+            windowManager.addView(bar, lp);
+            floatingOverlay = bar;
+        } catch (Exception e) {
+            sendResult("تعذر إظهار زر SHAMLAN العائم على هذا الجهاز.");
+        }
+    }
+
+    private void removeFloatingLauncher() {
+        if (floatingOverlay != null && windowManager != null) {
+            try { windowManager.removeView(floatingOverlay); } catch (Exception ignored) { }
+            floatingOverlay = null;
+        }
     }
 
     private void registerCommandReceiver() {
