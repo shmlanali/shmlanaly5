@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
         subLp.topMargin = dp(5);
         page.addView(subtitle, subLp);
 
-        Button gemini = button("فتح Gemini Live", false);
+        Button gemini = button("فتح تطبيق Gemini", false);
         LinearLayout.LayoutParams geminiLp = params(-1, dp(46));
         geminiLp.topMargin = dp(14);
         page.addView(gemini, geminiLp);
@@ -133,7 +133,7 @@ public class MainActivity extends Activity {
         actionLp.topMargin = dp(10);
         page.addView(actionRow, actionLp);
 
-        Button send = button("نفّذ الأمر", true);
+        Button send = button("تنفيذ سريع", true);
         actionRow.addView(send, new LinearLayout.LayoutParams(0, -1, 1));
         send.setOnClickListener(v -> submitCommand());
 
@@ -142,6 +142,29 @@ public class MainActivity extends Activity {
         voiceLp.leftMargin = dp(8);
         actionRow.addView(voice, voiceLp);
         voice.setOnClickListener(v -> startVoiceInput());
+
+        LinearLayout smartRow = new LinearLayout(this);
+        smartRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams smartRowLp = params(-1, dp(50));
+        smartRowLp.topMargin = dp(9);
+        page.addView(smartRow, smartRowLp);
+
+        Button smartRun = button("تنفيذ ذكي عبر Gemini", true);
+        smartRow.addView(smartRun, new LinearLayout.LayoutParams(0, -1, 1));
+        smartRun.setOnClickListener(v -> submitGeminiTask());
+
+        Button stop = button("إيقاف", false);
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(dp(88), -1);
+        stopLp.leftMargin = dp(8);
+        smartRow.addView(stop, stopLp);
+        stop.setOnClickListener(v -> stopCurrentTask());
+
+        TextView agentNote = text(
+                "Gemini يخطط خطوة بخطوة، وSHAMLAN ينفّذ عبر خدمة تسهيل الاستخدام ثم يرسل نتيجة الشاشة للخطوة التالية. قد تتغير آلية العمل إذا تغيّرت واجهة Gemini.",
+                12, Color.rgb(132, 148, 164), false);
+        LinearLayout.LayoutParams agentNoteLp = params(-1, -2);
+        agentNoteLp.topMargin = dp(8);
+        page.addView(agentNote, agentNoteLp);
 
         TextView quickTitle = text("أوامر سريعة", 17, Color.WHITE, true);
         LinearLayout.LayoutParams quickTitleLp = params(-1, -2);
@@ -180,7 +203,7 @@ public class MainActivity extends Activity {
             }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launch);
-            Toast.makeText(this, "ابدأ Gemini Live ثم اختر مشاركة الشاشة.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "تم فتح تطبيق Gemini. ابدأ المحادثة من حسابك.", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "تعذر فتح Gemini. افتحه يدوياً ثم ابدأ Live.", Toast.LENGTH_LONG).show();
         }
@@ -215,6 +238,40 @@ public class MainActivity extends Activity {
         }
         dispatchCommand(command);
         commandInput.setText("");
+        View view = getCurrentFocus();
+        if (view != null) {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+    }
+
+    private void submitGeminiTask() {
+        String task = commandInput.getText().toString().trim();
+        if (task.isEmpty()) {
+            Toast.makeText(this, "اكتب المهمة أولاً", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!isAccessibilityEnabled()) {
+            appendLog("فعّل خدمة SHAMLAN من إعدادات تسهيل الاستخدام أولاً.");
+            return;
+        }
+        Intent intent = new Intent(DeviceAgentService.ACTION_START_GEMINI_TASK);
+        intent.setPackage(getPackageName());
+        intent.putExtra(DeviceAgentService.EXTRA_TASK, task);
+        sendBroadcast(intent);
+        appendLog("بدأت مهمة Gemini: " + task);
+        commandInput.setText("");
+        hideKeyboard();
+    }
+
+    private void stopCurrentTask() {
+        Intent intent = new Intent(DeviceAgentService.ACTION_STOP_TASK);
+        intent.setPackage(getPackageName());
+        sendBroadcast(intent);
+        appendLog("أُرسل طلب إيقاف المهمة.");
+    }
+
+    private void hideKeyboard() {
         View view = getCurrentFocus();
         if (view != null) {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
