@@ -1,32 +1,42 @@
 # SHAMLAN Agent
 
-Standalone Android device agent built for the shmlanaly5 repository.
+وكيل Android عربي ينفّذ مهام بدأها المستخدم على شاشة الهاتف من خلال Accessibility Service.
 
-## Current capabilities
-- Android Accessibility Service for reading visible UI nodes.
-- Open installed apps by their visible app names.
-- Tap visible text/buttons, type into the focused field, scroll, go Back/Home, and swipe by coordinates.
-- Arabic-first command input with optional Android speech recognition.
-- On-screen approval overlay for high-impact actions such as sending, publishing, deleting, purchasing, payments, and sharing.
-- No subscription SDK, paywall, remote API key, or cloud dependency is included.
+## ما الذي يتضمنه المشروع؟
 
-## Build
-GitHub Actions builds a debug APK on every push to the main branch. Download it from the workflow run's Artifacts section (shamlan-agent-debug-apk).
+- واجهة SHAMLAN عربية بواجهة داكنة ولمسات لونية مميزة.
+- لوحة عائمة قابلة للفتح فوق التطبيقات الأخرى، فيها إدخال مهمة وأزرار Gemini والتنفيذ المحلي والإيقاف.
+- مسار تجريبي يرسل المهمة إلى تطبيق Gemini الرسمي المثبت على الهاتف، ثم يقرأ رده من شجرة Accessibility.
+- بروتوكول استجابة محدود باسم `SHAMLAN_RESULT`، ويقبل أفعالاً محددة فقط: فتح تطبيق، فتح رابط HTTP(S)، النقر على نص ظاهر، إدخال نص في حقل نشط، التمرير، الرجوع، الرئيسية، قراءة الشاشة، والانتظار.
+- بعد كل خطوة، يقرأ SHAMLAN النص الظاهر ويرسله إلى Gemini لتخطيط الخطوة التالية.
+- سجل حالة ونتائج داخل التطبيق.
+- موافقة ظاهرة قبل النشر والحذف والشراء والدفع والإرسال ومشاركة البيانات.
+- لا ينفذ Java أو Shell أو نصوصاً برمجية عشوائية واردة من Gemini.
 
-## Install and enable
-1. Install the APK on Android.
-2. Open SHAMLAN Agent and tap تفعيل التحكم.
-3. Enable SHAMLAN Agent - التحكم بالجهاز in Android Accessibility settings.
-4. Return to the app and submit a command such as:
-   - افتح YouTube
-   - اقرأ الشاشة
-   - اضغط بحث
-   - اكتب الطقس في صنعاء
-   - مرر للأسفل
-   - ارجع
+## تشغيله على الهاتف
 
-## Safety model
-Routine navigation and text entry are executed automatically after the user starts a task. High-impact actions pause and show an approval overlay. Android runtime permissions, accessibility authorization, biometrics, passwords, payment credentials, and system-owned confirmation dialogs remain under direct user control; this app does not attempt to bypass them.
+1. ثبّت APK على جهاز Android.
+2. افتح SHAMLAN Agent، ثم فعّل خدمة SHAMLAN من إعدادات تسهيل الاستخدام.
+3. ثبّت تطبيق Gemini الرسمي وسجّل الدخول إليه بنفسك. لا يطلب SHAMLAN كلمة مرور Google ولا يحاول تجاوز شاشة تسجيل الدخول.
+4. ارجع إلى SHAMLAN، اكتب المهمة، ثم اضغط **تنفيذ ذكي عبر Gemini**. ويمكن فتح اللوحة العائمة من الشريط السفلي أثناء استخدام تطبيق آخر.
+5. استخدم زر الإيقاف في أي وقت. قد يتطلب الأمر تدخلك عند تسجيل الدخول أو كلمات المرور أو رموز التحقق أو شاشات تأكيد Android.
 
-## Limitations
-This first build uses a local Arabic command interpreter, not a bundled large language model. Device actions depend on the target app's accessibility tree and Android version. Some apps expose limited UI metadata or block automation. This initial source is a working foundation, not a claim of parity with ZeroTap's private backend.
+## طريقة التكامل وحدوده
+
+هذا المسار يستخدم واجهة تطبيق Gemini العادية عبر Android Accessibility؛ ليس Gemini API ولا تكاملاً رسمياً مستقراً. لذلك يعتمد نجاح إرسال الرسائل وقراءة الردود على عناصر الواجهة التي يكشفها إصدار Gemini المثبت. وقد يتوقف إذا تغيّرت الواجهة أو حجبت بعض عناصرها أو تعذرت قراءة الرد. الاشتراك الاستهلاكي في Gemini لا يتحول تلقائياً إلى رصيد Gemini API.
+
+لا يلتقط SHAMLAN البث المرئي أو الصوتي الخاص بـ Gemini Live. المسار الحالي يعتمد المحادثة النصية في التطبيق، مع قراءة حالة الشاشة عن طريق Accessibility. تسجيل الدخول، الأذونات، البصمة، كلمات المرور، رموز OTP، والمعاملات الحساسة تبقى بيد المستخدم.
+
+لا يضمن التطبيق قبول AdSense أو إتمام أي مهمة خارج حدود ما تسمح به واجهة الموقع والتطبيقات وصلاحيات Android.
+
+## البناء
+
+يحتوي المستودع على GitHub Actions workflow باسم **Build Android APK** لبناء نسخة Debug ورفع artifact باسم `shamlan-agent-debug-apk`. عند عدم ظهور تشغيل تلقائي، افتح تبويب Actions في المستودع وشغّل workflow يدوياً عبر **Run workflow**.
+
+## الأمان
+
+- المهام تبدأ فقط بعد إجراء صريح من المستخدم.
+- أوامر Gemini تتحول إلى قائمة أفعال مسموحة ومحددة؛ لا تُنفّذ شيفرات مصدرية.
+- الحد الأقصى 30 خطوة لكل مهمة لمنع الحلقات غير المنتهية.
+- الإجراءات الحساسة تتوقف لطلب موافقة صريحة.
+- لا يحاول التطبيق تجاوز تسجيل الدخول أو كلمات المرور أو وسائل الحماية.
