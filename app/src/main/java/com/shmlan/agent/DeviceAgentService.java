@@ -211,7 +211,7 @@ public class DeviceAgentService extends AccessibilityService {
         if (floatingOverlay == null || floatingParams == null || floatingTaskInput == null) return;
         floatingExpanded = expanded;
         LinearLayout shell = (LinearLayout) floatingOverlay;
-        if (shell.getChildCount() < 3) return;
+        if (shell.getChildCount() < 2) return;
         View body = shell.getChildAt(1);
         Button toggle = (Button) ((LinearLayout) shell.getChildAt(0)).getChildAt(2);
         body.setVisibility(expanded ? View.VISIBLE : View.GONE);
