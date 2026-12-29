@@ -263,6 +263,8 @@ public class DeviceAgentService extends AccessibilityService {
             }
         };
         IntentFilter filter = new IntentFilter(ACTION_COMMAND);
+        filter.addAction(ACTION_START_GEMINI_TASK);
+        filter.addAction(ACTION_STOP_TASK);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
@@ -574,7 +576,7 @@ public class DeviceAgentService extends AccessibilityService {
             if (!sent) {
                 AccessibilityNodeInfo currentField = findEditable(currentRoot, true);
                 if (currentField == null) currentField = findEditable(currentRoot, false);
-                if (currentField != null) {
+                if (currentField != null && Build.VERSION.SDK_INT >= 30) {
                     sent = currentField.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
                 }
             }
