@@ -240,6 +240,8 @@ public class DeviceAgentService extends AccessibilityService {
         if (floatingOverlay != null && windowManager != null) {
             try { windowManager.removeView(floatingOverlay); } catch (Exception ignored) { }
             floatingOverlay = null;
+            floatingTaskInput = null;
+            floatingParams = null;
         }
     }
 
@@ -248,7 +250,7 @@ public class DeviceAgentService extends AccessibilityService {
         commandReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                if (intent == null || !ACTION_COMMAND.equals(intent.getAction())) return;
+                if (intent == null) return;
                 if (ACTION_STOP_TASK.equals(intent.getAction())) {
                     stopAgentTask("أوقفت المهمة بطلب منك.");
                     return;
@@ -258,6 +260,7 @@ public class DeviceAgentService extends AccessibilityService {
                     if (task != null && !task.trim().isEmpty()) startGeminiTask(task.trim());
                     return;
                 }
+                if (!ACTION_COMMAND.equals(intent.getAction())) return;
                 String command = intent.getStringExtra(EXTRA_COMMAND);
                 if (command != null && !command.trim().isEmpty()) handleCommand(command.trim());
             }
@@ -284,12 +287,14 @@ public class DeviceAgentService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        sendResult("تم إيقاف تفاعل خدمة التحكم مؤقتاً بواسطة النظام.");
+        stopAgentTask("تم إيقاف تفاعل خدمة التحكم مؤقتاً بواسطة النظام.");
     }
 
     @Override
     public void onDestroy() {
+        stopAgentTask(null);
         removeApprovalOverlay();
+        removeFloatingLauncher();
         if (receiverRegistered && commandReceiver != null) {
             try { unregisterReceiver(commandReceiver); } catch (Exception ignored) { }
         }
