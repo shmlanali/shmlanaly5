@@ -78,6 +78,12 @@ public class MainActivity extends Activity {
         subLp.topMargin = dp(5);
         page.addView(subtitle, subLp);
 
+        Button gemini = button("فتح Gemini Live", false);
+        LinearLayout.LayoutParams geminiLp = params(-1, dp(46));
+        geminiLp.topMargin = dp(14);
+        page.addView(gemini, geminiLp);
+        gemini.setOnClickListener(v -> openGemini());
+
         LinearLayout statusCard = card();
         LinearLayout.LayoutParams cardLp = params(-1, -2);
         cardLp.topMargin = dp(22);
@@ -162,6 +168,22 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams safetyLp = params(-1, -2);
         safetyLp.topMargin = dp(18);
         page.addView(safety, safetyLp);
+    }
+
+
+    private void openGemini() {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
+            if (launch == null) {
+                Toast.makeText(this, "ثبّت تطبيق Gemini الرسمي أولاً.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+            Toast.makeText(this, "ابدأ Gemini Live ثم اختر مشاركة الشاشة.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر فتح Gemini. افتحه يدوياً ثم ابدأ Live.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void addQuickButtons(LinearLayout page) {
