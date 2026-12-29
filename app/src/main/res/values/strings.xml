@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SHAMLAN Agent</string>
+    <string name="accessibility_service_name">SHAMLAN Agent - التحكم بالجهاز</string>
+    <string name="accessibility_service_description">تنفيذ أوامرك على الجهاز بعد تفعيل خدمة تسهيل الاستخدام.</string>
+</resources>
