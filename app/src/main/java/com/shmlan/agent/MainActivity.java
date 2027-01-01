@@ -18,6 +18,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -35,6 +36,8 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private TextView logView;
     private EditText commandInput;
+    private EditText apiKeyInput;
+    private CheckBox screenShareConsent;
     private BroadcastReceiver resultReceiver;
 
     @Override
@@ -78,11 +81,60 @@ public class MainActivity extends Activity {
         subLp.topMargin = dp(5);
         page.addView(subtitle, subLp);
 
-        Button gemini = button("فتح تطبيق Gemini", false);
-        LinearLayout.LayoutParams geminiLp = params(-1, dp(46));
-        geminiLp.topMargin = dp(14);
-        page.addView(gemini, geminiLp);
-        gemini.setOnClickListener(v -> openGemini());
+        TextView aiSetupTitle = text("ربط عقل Gemini", 17, Color.WHITE, true);
+        LinearLayout.LayoutParams setupTitleLp = params(-1, -2);
+        setupTitleLp.topMargin = dp(18);
+        page.addView(aiSetupTitle, setupTitleLp);
+
+        TextView aiSetupNote = text("أدخل مفتاح Gemini API مرة واحدة. يُحفظ مشفراً داخل Android Keystore، ولا يحتاج التطبيق إلى فتح تطبيق Gemini الخارجي.", 12,
+                Color.rgb(155, 171, 185), false);
+        LinearLayout.LayoutParams setupNoteLp = params(-1, -2);
+        setupNoteLp.topMargin = dp(6);
+        page.addView(aiSetupNote, setupNoteLp);
+
+        apiKeyInput = new EditText(this);
+        apiKeyInput.setTextColor(Color.WHITE);
+        apiKeyInput.setHintTextColor(Color.rgb(127, 143, 158));
+        apiKeyInput.setHint("الصق مفتاح Gemini API هنا");
+        apiKeyInput.setSingleLine(true);
+        apiKeyInput.setTextSize(14);
+        apiKeyInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        apiKeyInput.setPadding(dp(14), dp(12), dp(14), dp(12));
+        apiKeyInput.setBackground(round(panel, 14, Color.rgb(43, 57, 71), 1));
+        LinearLayout.LayoutParams keyLp = params(-1, dp(52));
+        keyLp.topMargin = dp(9);
+        page.addView(apiKeyInput, keyLp);
+
+        LinearLayout keyButtons = new LinearLayout(this);
+        keyButtons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams keyButtonsLp = params(-1, dp(44));
+        keyButtonsLp.topMargin = dp(8);
+        page.addView(keyButtons, keyButtonsLp);
+
+        Button saveKey = button("حفظ المفتاح", true);
+        keyButtons.addView(saveKey, new LinearLayout.LayoutParams(0, -1, 1));
+        saveKey.setOnClickListener(v -> saveGeminiKey());
+
+        Button getKey = button("إنشاء مفتاح", false);
+        LinearLayout.LayoutParams getKeyLp = new LinearLayout.LayoutParams(0, -1, 1);
+        getKeyLp.leftMargin = dp(8);
+        keyButtons.addView(getKey, getKeyLp);
+        getKey.setOnClickListener(v -> openGeminiAiStudio());
+
+        screenShareConsent = new CheckBox(this);
+        screenShareConsent.setText("أوافق على إرسال نص الشاشة ولقطات الشاشة إلى Google Gemini لتنفيذ مهامي.");
+        screenShareConsent.setTextColor(Color.rgb(202, 214, 224));
+        screenShareConsent.setTextSize(12);
+        screenShareConsent.setButtonTintList(android.content.res.ColorStateList.valueOf(mint));
+        screenShareConsent.setChecked(getSharedPreferences("al_zaeem_secure_settings", MODE_PRIVATE)
+                .getBoolean("screen_share_consent", false));
+        LinearLayout.LayoutParams consentLp = params(-1, -2);
+        consentLp.topMargin = dp(5);
+        page.addView(screenShareConsent, consentLp);
+        screenShareConsent.setOnCheckedChangeListener((buttonView, checked) ->
+                getSharedPreferences("al_zaeem_secure_settings", MODE_PRIVATE)
+                        .edit().putBoolean("screen_share_consent", checked).apply());
 
         LinearLayout statusCard = card();
         LinearLayout.LayoutParams cardLp = params(-1, -2);
@@ -194,6 +246,33 @@ public class MainActivity extends Activity {
     }
 
 
+    private void saveGeminiKey() {
+        String key = apiKeyInput == null ? "" : apiKeyInput.getText().toString().trim();
+        if (key.isEmpty()) {
+            Toast.makeText(this, GeminiKeyStore.hasKey(this)
+                    ? "يوجد مفتاح محفوظ بالفعل." : "الصق مفتاح Gemini API أولاً.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            GeminiKeyStore.save(this, key);
+            apiKeyInput.setText("");
+            Toast.makeText(this, "تم حفظ مفتاح Gemini مشفراً على الجهاز.", Toast.LENGTH_LONG).show();
+            refreshStatus();
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر حفظ المفتاح: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openGeminiAiStudio() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://aistudio.google.com/app/apikey"));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر فتح صفحة إنشاء المفتاح.", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void openGemini() {
         try {
             Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
@@ -247,6 +326,14 @@ public class MainActivity extends Activity {
 
     private void submitGeminiTask() {
         String task = commandInput.getText().toString().trim();
+        if (!GeminiKeyStore.hasKey(this)) {
+            appendLog("احفظ مفتاح Gemini API أولاً من قسم ربط عقل Gemini.");
+            return;
+        }
+        if (screenShareConsent == null || !screenShareConsent.isChecked()) {
+            appendLog("وافق على إرسال محتوى الشاشة إلى Gemini قبل تشغيل الوكيل.");
+            return;
+        }
         if (task.isEmpty()) {
             Toast.makeText(this, "اكتب المهمة أولاً", Toast.LENGTH_SHORT).show();
             return;
@@ -324,9 +411,14 @@ public class MainActivity extends Activity {
     private void refreshStatus() {
         if (statusView == null) return;
         boolean enabled = isAccessibilityEnabled();
-        statusView.setText(enabled
-                ? "● خدمة التحكم مفعّلة. الوكيل جاهز لاستقبال أوامرك."
-                : "○ خدمة التحكم غير مفعّلة. فعّلها حتى يستطيع الوكيل التفاعل مع الشاشة.");
+        boolean keyReady = GeminiKeyStore.hasKey(this);
+        boolean consent = getSharedPreferences("al_zaeem_secure_settings", MODE_PRIVATE)
+                .getBoolean("screen_share_consent", false);
+        statusView.setText(enabled && keyReady && consent
+                ? "● التحكم مفعّل وGemini مرتبط وموافقة الشاشة محفوظة."
+                : "حالة الربط: التحكم " + (enabled ? "مفعّل" : "غير مفعّل")
+                        + " • Gemini " + (keyReady ? "مرتبط" : "يحتاج مفتاحاً")
+                        + " • مشاركة الشاشة " + (consent ? "مسموحة" : "غير مفعّلة"));
         statusView.setTextColor(enabled ? mint : Color.rgb(255, 194, 110));
     }
 
@@ -349,7 +441,7 @@ public class MainActivity extends Activity {
             ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty()) {
                 commandInput.setText(results.get(0));
-                submitCommand();
+                submitGeminiTask();
             }
         }
     }
