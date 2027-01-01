@@ -42,6 +42,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class DeviceAgentService extends AccessibilityService {
+    private static final String GEMINI_PACKAGE = "com.google.android.apps.bard";
     public static final String ACTION_COMMAND = "com.shmlan.agent.COMMAND";
     public static final String ACTION_START_GEMINI_TASK = "com.shmlan.agent.START_GEMINI_TASK";
     public static final String ACTION_STOP_TASK = "com.shmlan.agent.STOP_TASK";
@@ -626,67 +627,6 @@ public class DeviceAgentService extends AccessibilityService {
             }
         }
         return null;
-    }
-
-    private void captureScreenshotBase64(ScreenshotConsumer consumer) {
-        if (Build.VERSION.SDK_INT < 30) {
-            consumer.accept(null);
-            return;
-        }
-        final View overlayToHide = floatingOverlay;
-        if (overlayToHide != null) overlayToHide.setVisibility(View.INVISIBLE);
-        try {
-            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
-                    new TakeScreenshotCallback() {
-                        @Override
-                        public void onSuccess(ScreenshotResult screenshot) {
-                            String encoded = null;
-                            HardwareBuffer buffer = null;
-                            Bitmap hardwareBitmap = null;
-                            Bitmap softwareBitmap = null;
-                            try {
-                                buffer = screenshot.getHardwareBuffer();
-                                hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.getColorSpace());
-                                if (hardwareBitmap != null) {
-                                    softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
-                                    if (softwareBitmap != null) {
-                                        int maxSide = 1000;
-                                        int w = softwareBitmap.getWidth();
-                                        int h = softwareBitmap.getHeight();
-                                        float scale = Math.min(1f, maxSide / (float) Math.max(w, h));
-                                        Bitmap sendBitmap = softwareBitmap;
-                                        if (scale < 1f) {
-                                            sendBitmap = Bitmap.createScaledBitmap(softwareBitmap,
-                                                    Math.max(1, Math.round(w * scale)),
-                                                    Math.max(1, Math.round(h * scale)), true);
-                                        }
-                                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                                        sendBitmap.compress(Bitmap.CompressFormat.JPEG, 72, bytes);
-                                        encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
-                                        if (sendBitmap != softwareBitmap) sendBitmap.recycle();
-                                    }
-                                }
-                            } catch (Exception ignored) {
-                                encoded = null;
-                            } finally {
-                                if (softwareBitmap != null) softwareBitmap.recycle();
-                                if (hardwareBitmap != null) hardwareBitmap.recycle();
-                                if (buffer != null) buffer.close();
-                                if (overlayToHide != null) overlayToHide.setVisibility(View.VISIBLE);
-                            }
-                            consumer.accept(encoded);
-                        }
-
-                        @Override
-                        public void onFailure(int errorCode) {
-                            if (overlayToHide != null) overlayToHide.setVisibility(View.VISIBLE);
-                            consumer.accept(null);
-                        }
-                    });
-        } catch (Exception e) {
-            if (overlayToHide != null) overlayToHide.setVisibility(View.VISIBLE);
-            consumer.accept(null);
-        }
     }
 
     private boolean containsSensitiveInput(AccessibilityNodeInfo node) {
