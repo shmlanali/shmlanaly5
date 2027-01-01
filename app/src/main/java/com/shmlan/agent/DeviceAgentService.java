@@ -10,6 +10,8 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.hardware.HardwareBuffer;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -19,6 +21,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.inputmethod.InputMethodManager;
 import android.view.View;
@@ -33,6 +36,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.io.ByteArrayOutputStream;
 import org.json.JSONObject;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,6 +67,7 @@ public class DeviceAgentService extends AccessibilityService {
     private boolean geminiAwaitingReply = false;
     private String activeGeminiTask = "";
     private String lastAgentPayload = "";
+    private String lastStepReport = "";
     private int geminiActionCount = 0;
     private int geminiWaitAttempts = 0;
     private Runnable geminiInspection;
@@ -74,7 +79,7 @@ public class DeviceAgentService extends AccessibilityService {
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         registerCommandReceiver();
         showFloatingLauncher();
-        sendResult("خدمة SHAMLAN Agent متصلة. أصبح التحكم الفعلي متاحاً.");
+        sendResult("خدمة AL ZAEEM AI متصلة. التحكم بالشاشة جاهز.");
     }
 
 
@@ -92,7 +97,7 @@ public class DeviceAgentService extends AccessibilityService {
         shell.addView(header, new LinearLayout.LayoutParams(-1, dp(42)));
 
         TextView brand = new TextView(this);
-        brand.setText("SHAMLAN  •  AGENT");
+        brand.setText("AL ZAEEM  •  AI");
         brand.setTextColor(Color.rgb(130, 235, 207));
         brand.setTextSize(12);
         brand.setTypeface(null, 1);
@@ -124,7 +129,7 @@ public class DeviceAgentService extends AccessibilityService {
         floatingTaskInput = new EditText(this);
         floatingTaskInput.setTextColor(Color.WHITE);
         floatingTaskInput.setHintTextColor(Color.rgb(126, 146, 162));
-        floatingTaskInput.setHint("اكتب المهمة التي تريد من SHAMLAN تنفيذها...");
+        floatingTaskInput.setHint("اكتب المهمة التي تريد من AL ZAEEM تنفيذها...");
         floatingTaskInput.setTextSize(14);
         floatingTaskInput.setMinLines(2);
         floatingTaskInput.setMaxLines(4);
@@ -201,7 +206,7 @@ public class DeviceAgentService extends AccessibilityService {
         try {
             windowManager.addView(shell, floatingParams);
             floatingOverlay = shell;
-            sendResult("اللوحة العائمة SHAMLAN جاهزة. اضغط ＋ لكتابة مهمة من أي تطبيق.");
+            sendResult("لوحة AL ZAEEM AI جاهزة. اضغط ＋ لكتابة مهمة من أي تطبيق.");
         } catch (Exception e) {
             sendResult("تعذر إظهار اللوحة العائمة على هذا الجهاز.");
         }
@@ -278,11 +283,7 @@ public class DeviceAgentService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (!geminiTaskActive || !geminiAwaitingReply || event == null) return;
-        CharSequence packageName = event.getPackageName();
-        if (packageName != null && "com.google.android.apps.bard".contentEquals(packageName)) {
-            scheduleGeminiInspection();
-        }
+        // The Gemini API loop is driven by explicit task requests, not by a consumer-app UI bridge.
     }
 
     @Override
@@ -353,7 +354,7 @@ public class DeviceAgentService extends AccessibilityService {
         panel.setBackground(background(Color.rgb(20, 29, 40), 18, Color.rgb(240, 176, 90), 2));
 
         TextView brand = new TextView(this);
-        brand.setText("SHAMLAN AGENT   •   موافقة مطلوبة");
+        brand.setText("AL ZAEEM AI   •   موافقة مطلوبة");
         brand.setTextColor(Color.rgb(255, 199, 122));
         brand.setTextSize(13);
         brand.setTypeface(null, 1);
@@ -463,11 +464,16 @@ public class DeviceAgentService extends AccessibilityService {
 
     // Starts a user-authorized multi-step task using the installed Gemini Android app.
     private void startGeminiTask(String task) {
-        if (!geminiTaskActive && getRootInActiveWindow() == null && windowManager == null) {
-            sendResult("خدمة الوصول غير جاهزة. فعّل SHAMLAN من إعدادات تسهيل الاستخدام.");
+        if (task == null || task.trim().isEmpty()) return;
+        if (!GeminiKeyStore.hasKey(this)) {
+            sendResult("أضف مفتاح Gemini API واحفظه من شاشة AL ZAEEM أولاً.");
             return;
         }
-        if (task == null || task.trim().isEmpty()) return;
+        if (!getSharedPreferences("al_zaeem_secure_settings", MODE_PRIVATE)
+                .getBoolean("screen_share_consent", false)) {
+            sendResult("فعّل موافقة إرسال محتوى الشاشة إلى Gemini من شاشة التطبيق أولاً.");
+            return;
+        }
         stopAgentTask(null);
         activeGeminiTask = task.trim();
         geminiTaskActive = true;
@@ -475,24 +481,14 @@ public class DeviceAgentService extends AccessibilityService {
         geminiActionCount = 0;
         geminiWaitAttempts = 0;
         lastAgentPayload = "";
-        if (!launchGeminiApp()) {
-            fallbackToLocal(task, "تعذر فتح Gemini؛ انتقلت إلى الوضع المحلي للأوامر الأساسية.");
-            return;
-        }
-        sendResult("بدأت المهمة. Gemini يخطط، وSHAMLAN ينفّذ ويتحقق من الشاشة بعد كل خطوة.");
-        handler.postDelayed(() -> sendGeminiMessage(buildInitialGeminiPrompt()), 2300);
+        lastStepReport = "لم تبدأ أي خطوة بعد.";
+        sendResult("بدأت المهمة عبر Gemini API داخل AL ZAEEM. سأقرأ الشاشة وأتحقق بعد كل إجراء.");
+        requestGeminiPlan("ابدأ المهمة. اقرأ الشاشة الحالية وحدد أول خطوة لازمة.");
     }
 
-    // Local fallback is deliberately limited to the built-in allowlisted Arabic commands.
-    // It is not a local language model and must not claim general AI capability.
     private void fallbackToLocal(String task, String reason) {
-        if (task == null || task.trim().isEmpty()) {
-            stopAgentTask(reason);
-            return;
-        }
-        stopAgentTask(null);
-        sendResult(reason + " يدعم الوضع المحلي أوامر الهاتف الأساسية فقط.");
-        handleCommand(task.trim());
+        sendResult(reason + " الوضع المحلي محدود بأوامر الهاتف الأساسية.");
+        if (task != null && !task.trim().isEmpty()) handleCommand(task.trim());
     }
 
     private void stopAgentTask(String message) {
@@ -509,239 +505,148 @@ public class DeviceAgentService extends AccessibilityService {
         if (message != null && !message.trim().isEmpty()) sendResult(message);
     }
 
-    private boolean launchGeminiApp() {
+    private interface ScreenshotConsumer {
+        void accept(String imageBase64);
+    }
+
+    private void requestGeminiPlan(String executionFeedback) {
+        if (!geminiTaskActive || geminiAwaitingReply) return;
+
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (containsSensitiveInput(root)) {
+            stopAgentTask("توقفت عند شاشة تحتوي حقلاً لكلمة مرور أو رمز تحقق. أدخل بياناتك بنفسك ثم أعد تشغيل المهمة.");
+            return;
+        }
+
+        final String screenText = readActiveScreen();
+        final String apiKey;
         try {
-            Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
-            if (launch == null) return false;
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(launch);
-            return true;
+            apiKey = GeminiKeyStore.load(this);
         } catch (Exception e) {
-            return false;
+            stopAgentTask("تعذر فك تشفير مفتاح Gemini. احفظ المفتاح مرة أخرى من شاشة التطبيق.");
+            return;
         }
-    }
-
-    private String buildInitialGeminiPrompt() {
-        return "أنت محرك التخطيط لوكيل Android اسمه AL ZAEEM. المستخدم فوّض هذه المهمة: " + activeGeminiTask
-                + "\nحلّل الشاشة الحالية وحدد خطوة واحدة فقط في كل رد. لا تدّعِ تنفيذ شيء لم تنفذه SHAMLAN. "
-                + "أعد النتيجة كسطر واحد يبدأ حرفياً SHAMLAN_RESULT: ثم كائن JSON صالح فقط. "
-                + "الحقول: type (action أو done أو ask_user)، action، target، text، requires_confirmation، reason، summary. "
-                + "الأفعال المسموحة فقط: open_app, open_url, tap_text, type_text, scroll_down, scroll_up, back, home, read_screen, wait. "
-                + "لا تكتب Java أو Shell أو أوامر نظام أو تعليمات قابلة للتنفيذ خارج هذه القائمة. "
-                + "أرسل إجراء واحداً في كل مرة وانتظر تقرير SHAMLAN قبل الخطوة التالية. "
-                + "اجعل requires_confirmation=true قبل النشر أو الحذف أو الشراء أو الدفع أو الإرسال أو مشاركة أي بيانات. "
-                + "لا تطلب كلمات مرور أو رموز تحقق أو بصمات؛ اطلب من المستخدم إدخالها بنفسه. "
-                + "عند اكتمال المهمة أعد type=done وملخصاً صادقاً. إذا احتجت قراراً بشرياً أعد type=ask_user.";
-    }
-
-    private void sendGeminiMessage(String message) {
-        if (!geminiTaskActive) return;
-        if (!isGeminiWindow()) {
-            if (!launchGeminiApp()) {
-                if (geminiActionCount == 0) {
-                    fallbackToLocal(activeGeminiTask, "تعذر الوصول إلى Gemini قبل تنفيذ أي خطوة؛ انتقلت إلى الوضع المحلي.");
-                } else {
-                    stopAgentTask("فُقد الاتصال بـ Gemini بعد بدء التنفيذ. أوقفت المهمة لتجنب تكرار الخطوات.");
-                }
-                return;
-            }
-            handler.postDelayed(() -> writeGeminiMessage(message, 0), 1700);
-        } else {
-            writeGeminiMessage(message, 0);
-        }
-    }
-
-    private boolean isGeminiWindow() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null) return false;
-        return "com.google.android.apps.bard".contentEquals(root.getPackageName());
-    }
-
-    private void writeGeminiMessage(String message, int attempt) {
-        if (!geminiTaskActive) return;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null
-                || !"com.google.android.apps.bard".contentEquals(root.getPackageName())) {
-            if (attempt < 3) {
-                handler.postDelayed(() -> writeGeminiMessage(message, attempt + 1), 1200);
-            } else {
-                if (geminiActionCount == 0) {
-                    fallbackToLocal(activeGeminiTask, "لم أتمكن من الوصول إلى محادثة Gemini؛ انتقلت إلى الوضع المحلي.");
-                } else {
-                    stopAgentTask("تعذر الوصول إلى Gemini بعد بدء المهمة. أوقفت التنفيذ لتجنب تكرار الخطوات.");
-                }
-            }
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            stopAgentTask("مفتاح Gemini غير محفوظ. أضفه من شاشة التطبيق.");
             return;
         }
 
-        String geminiPageText = normalize(collectScreenText(root));
-        if (containsAny(geminiPageText, "تسجيل الدخول", "sign in", "log in",
-                "choose an account", "اختيار حساب", "continue with google",
-                "تسجيل الدخول باستخدام google")) {
-            sendResult("افتح حسابك في تطبيق Gemini وسجّل الدخول يدوياً، ثم أعد بدء المهمة. لن أدخل بيانات الحساب نيابةً عنك.");
-            geminiAwaitingReply = false;
-            return;
-        }
+        geminiAwaitingReply = true;
+        sendResult("Gemini يحلل الشاشة ويحدد الخطوة التالية...");
+        captureScreenshotBase64(imageBase64 -> {
+            if (!geminiTaskActive) return;
+            GeminiApiClient.requestPlan(
+                    apiKey,
+                    activeGeminiTask,
+                    executionFeedback == null ? lastStepReport : executionFeedback,
+                    screenText,
+                    imageBase64,
+                    new GeminiApiClient.Callback() {
+                        @Override
+                        public void onSuccess(JSONObject action) {
+                            handler.post(() -> {
+                                if (!geminiTaskActive) return;
+                                geminiAwaitingReply = false;
+                                handleGeminiResponse(action);
+                            });
+                        }
 
-        AccessibilityNodeInfo field = findEditable(root, true);
-        if (field == null) field = findEditable(root, false);
-        if (field == null) {
-            if (attempt < 2) {
-                handler.postDelayed(() -> writeGeminiMessage(message, attempt + 1), 1100);
-            } else {
-                sendResult("لم أجد حقل الكتابة في Gemini. المس مربع الرسالة في Gemini ثم أعد تشغيل المهمة من لوحة SHAMLAN.");
-                geminiAwaitingReply = false;
-            }
-            return;
-        }
-
-        Bundle args = new Bundle();
-        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, message);
-        boolean inserted = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-        if (!inserted) {
-            sendResult("رفضت واجهة Gemini إدخال الرسالة آلياً. لم أتابع التنفيذ؛ أدخل الرسالة يدوياً أو أعد المحاولة.");
-            geminiAwaitingReply = false;
-            return;
-        }
-
-        handler.postDelayed(() -> {
-            AccessibilityNodeInfo currentRoot = getRootInActiveWindow();
-            boolean sent = currentRoot != null && clickGeminiSendButton(currentRoot);
-            if (!sent) {
-                AccessibilityNodeInfo currentField = findEditable(currentRoot, true);
-                if (currentField == null) currentField = findEditable(currentRoot, false);
-                if (currentField != null && Build.VERSION.SDK_INT >= 30) {
-                    sent = currentField.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
-                }
-            }
-            if (!sent) {
-                sendResult("كتبت الرسالة في Gemini لكن لم أتمكن من إرسالها. اضغط زر الإرسال في Gemini ثم انتظر.");
-                geminiAwaitingReply = false;
-                return;
-            }
-            geminiAwaitingReply = true;
-            geminiWaitAttempts = 0;
-            scheduleGeminiInspection();
-            sendResult("أُرسلت خطوة التخطيط إلى Gemini. أنتظر رداً منظماً...");
-        }, 450);
+                        @Override
+                        public void onError(String message) {
+                            handler.post(() -> {
+                                if (!geminiTaskActive) return;
+                                geminiAwaitingReply = false;
+                                stopAgentTask("تعذر الحصول على قرار من Gemini: " + message);
+                            });
+                        }
+                    });
+        });
     }
 
-    private boolean clickGeminiSendButton(AccessibilityNodeInfo node) {
+    private void captureScreenshotBase64(ScreenshotConsumer consumer) {
+        if (Build.VERSION.SDK_INT < 30) {
+            consumer.accept(null);
+            return;
+        }
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
+                    new TakeScreenshotCallback() {
+                        @Override
+                        public void onSuccess(ScreenshotResult screenshot) {
+                            String encoded = null;
+                            HardwareBuffer buffer = null;
+                            Bitmap hardwareBitmap = null;
+                            Bitmap softwareBitmap = null;
+                            try {
+                                buffer = screenshot.getHardwareBuffer();
+                                hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.getColorSpace());
+                                if (hardwareBitmap != null) {
+                                    softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
+                                    if (softwareBitmap != null) {
+                                        int maxSide = 1000;
+                                        int w = softwareBitmap.getWidth();
+                                        int h = softwareBitmap.getHeight();
+                                        float scale = Math.min(1f, maxSide / (float) Math.max(w, h));
+                                        Bitmap sendBitmap = softwareBitmap;
+                                        if (scale < 1f) {
+                                            sendBitmap = Bitmap.createScaledBitmap(softwareBitmap,
+                                                    Math.max(1, Math.round(w * scale)),
+                                                    Math.max(1, Math.round(h * scale)), true);
+                                        }
+                                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                                        sendBitmap.compress(Bitmap.CompressFormat.JPEG, 72, bytes);
+                                        encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                                        if (sendBitmap != softwareBitmap) sendBitmap.recycle();
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                                encoded = null;
+                            } finally {
+                                if (softwareBitmap != null) softwareBitmap.recycle();
+                                if (hardwareBitmap != null) hardwareBitmap.recycle();
+                                if (buffer != null) buffer.close();
+                            }
+                            consumer.accept(encoded);
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode) {
+                            consumer.accept(null);
+                        }
+                    });
+        } catch (Exception e) {
+            consumer.accept(null);
+        }
+    }
+
+    private boolean containsSensitiveInput(AccessibilityNodeInfo node) {
         if (node == null) return false;
-        CharSequence t = node.getText();
-        CharSequence d = node.getContentDescription();
-        String label = normalize((t == null ? "" : t.toString()) + " " + (d == null ? "" : d.toString()));
-        boolean sendLabel = label.equals("send") || label.equals("ارسال")
-                || label.contains("send message") || label.contains("ارسال الرساله")
-                || label.contains("send prompt");
-        if (node.isClickable() && sendLabel) return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (isSensitiveField(node)) return true;
+        CharSequence text = node.getText();
+        CharSequence description = node.getContentDescription();
+        CharSequence hint = Build.VERSION.SDK_INT >= 26 ? node.getHintText() : null;
+        String labels = normalize((text == null ? "" : text.toString()) + " "
+                + (description == null ? "" : description.toString()) + " "
+                + (hint == null ? "" : hint.toString()));
+        if (containsAny(labels, "رمز التحقق", "رمز otp", "verification code", "one time code",
+                "security code", "كلمة المرور", "password")) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
-            if (clickGeminiSendButton(node.getChild(i))) return true;
+            if (containsSensitiveInput(node.getChild(i))) return true;
         }
         return false;
     }
 
-    private void scheduleGeminiInspection() {
-        if (!geminiTaskActive || !geminiAwaitingReply) return;
-        if (geminiInspection != null) handler.removeCallbacks(geminiInspection);
-        geminiInspection = this::inspectGeminiReply;
-        handler.postDelayed(geminiInspection, 2300);
-    }
-
-    private void inspectGeminiReply() {
-        if (!geminiTaskActive || !geminiAwaitingReply) return;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null
-                || !"com.google.android.apps.bard".contentEquals(root.getPackageName())) {
-            geminiWaitAttempts++;
-            if (geminiWaitAttempts > 15) {
-                stopAgentTask("لم يصل رد قابل للقراءة من Gemini. أوقفت المهمة بأمان.");
-            } else {
-                handler.postDelayed(() -> inspectGeminiReply(), 1800);
-            }
-            return;
-        }
-        if (isGeminiGenerating(root)) {
-            geminiWaitAttempts++;
-            if (geminiWaitAttempts > 22) {
-                stopAgentTask("استغرق Gemini وقتاً طويلاً في توليد الرد. أوقفت المهمة بأمان.");
-            } else {
-                handler.postDelayed(() -> inspectGeminiReply(), 1800);
-            }
-            return;
-        }
-
-        String screen = collectScreenText(root);
-        String payload = extractAgentPayload(screen);
-        if (payload.isEmpty() || payload.equals(lastAgentPayload)) {
-            geminiWaitAttempts++;
-            if (geminiWaitAttempts > 12) {
-                stopAgentTask("لم أتمكن من قراءة رد SHAMLAN_RESULT من Gemini. لم أنفذ أي إجراء غير متحقق.");
-            } else {
-                handler.postDelayed(() -> inspectGeminiReply(), 1800);
-            }
-            return;
-        }
-
-        try {
-            JSONObject response = new JSONObject(payload);
-            lastAgentPayload = payload;
-            geminiAwaitingReply = false;
-            handleGeminiResponse(response);
-        } catch (Exception e) {
-            stopAgentTask("وصل رد من Gemini لكنه ليس JSON صالحاً. أوقفت التنفيذ بدلاً من تخمين الإجراء.");
-        }
-    }
-
-    private boolean isGeminiGenerating(AccessibilityNodeInfo node) {
-        if (node == null) return false;
-        CharSequence t = node.getText();
-        CharSequence d = node.getContentDescription();
-        String label = normalize((t == null ? "" : t.toString()) + " " + (d == null ? "" : d.toString()));
-        if (label.contains("stop generating") || label.contains("stop response")
-                || label.contains("ايقاف التوليد") || label.contains("ايقاف الرد")) return true;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            if (isGeminiGenerating(node.getChild(i))) return true;
-        }
-        return false;
-    }
-
-    private String collectScreenText(AccessibilityNodeInfo root) {
-        StringBuilder out = new StringBuilder();
-        collectLongText(root, out, 0);
-        return out.toString();
-    }
-
-    private void collectLongText(AccessibilityNodeInfo node, StringBuilder out, int depth) {
-        if (node == null || depth > 40 || out.length() > 14000) return;
-        CharSequence t = node.getText();
-        CharSequence d = node.getContentDescription();
-        if (t != null && !t.toString().trim().isEmpty()) out.append(t.toString().trim()).append('\n');
-        else if (d != null && !d.toString().trim().isEmpty()) out.append(d.toString().trim()).append('\n');
-        for (int i = 0; i < node.getChildCount(); i++) collectLongText(node.getChild(i), out, depth + 1);
-    }
-
-    private String extractAgentPayload(String screen) {
-        int marker = screen.lastIndexOf("SHAMLAN_RESULT:");
-        if (marker < 0) return "";
-        int start = screen.indexOf('{', marker);
-        if (start < 0) return "";
-        boolean inString = false;
-        boolean escaped = false;
-        int depth = 0;
-        for (int i = start; i < screen.length(); i++) {
-            char c = screen.charAt(i);
-            if (inString) {
-                if (escaped) escaped = false;
-                else if (c == '\\') escaped = true;
-                else if (c == '"') inString = false;
-            } else {
-                if (c == '"') inString = true;
-                else if (c == '{') depth++;
-                else if (c == '}' && --depth == 0) return screen.substring(start, i + 1).trim();
-            }
-        }
-        return "";
+    private boolean isSensitiveField(AccessibilityNodeInfo node) {
+        if (node == null || !node.isEditable()) return false;
+        if (node.isPassword()) return true;
+        int variation = node.getInputType() & android.text.InputType.TYPE_MASK_VARIATION;
+        if (variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                || variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD) return true;
+        CharSequence hint = Build.VERSION.SDK_INT >= 26 ? node.getHintText() : null;
+        return containsAny(normalize(hint == null ? "" : hint.toString()),
+                "password", "otp", "verification", "رمز التحقق", "كلمة المرور");
     }
 
     private void handleGeminiResponse(JSONObject response) {
@@ -760,8 +665,8 @@ public class DeviceAgentService extends AccessibilityService {
             stopAgentTask("نوع الرد غير معروف. أوقفت التنفيذ.");
             return;
         }
-        if (++geminiActionCount > 30) {
-            stopAgentTask("وصلت المهمة إلى حد 30 خطوة. أوقفتها لحمايتك من حلقة تنفيذ غير منتهية.");
+        if (++geminiActionCount > 100) {
+            stopAgentTask("وصلت المهمة إلى حد 100 خطوة. أوقفتها لحمايتك من حلقة تنفيذ غير منتهية.");
             return;
         }
 
@@ -791,7 +696,7 @@ public class DeviceAgentService extends AccessibilityService {
 
     private boolean isAllowedGeminiAction(String action) {
         return "open_app".equals(action) || "open_url".equals(action)
-                || "tap_text".equals(action) || "type_text".equals(action)
+                || "tap_text".equals(action) || "tap_screen".equals(action) || "type_text".equals(action)
                 || "scroll_down".equals(action) || "scroll_up".equals(action)
                 || "back".equals(action) || "home".equals(action)
                 || "read_screen".equals(action) || "wait".equals(action);
@@ -826,6 +731,15 @@ public class DeviceAgentService extends AccessibilityService {
                 case "tap_text":
                     success = clickByText(target);
                     result = success ? "تم الضغط على: " + target : "لم أعثر على العنصر: " + target;
+                    break;
+                case "tap_screen":
+                    int nx = response.optInt("x", -1);
+                    int ny = response.optInt("y", -1);
+                    int sw = getResources().getDisplayMetrics().widthPixels;
+                    int sh = getResources().getDisplayMetrics().heightPixels;
+                    success = nx >= 0 && nx <= 1000 && ny >= 0 && ny <= 1000
+                            && tap(sw * (nx / 1000f), sh * (ny / 1000f));
+                    result = success ? "تم النقر على الإحداثيات المرئية." : "رفضت إحداثيات خارج حدود الشاشة أو تعذر النقر.";
                     break;
                 case "type_text":
                     success = typeIntoFocusedField(text);
@@ -869,12 +783,11 @@ public class DeviceAgentService extends AccessibilityService {
             if (!geminiTaskActive) return;
             String snapshot = readActiveScreen();
             if (snapshot.length() > 5200) snapshot = snapshot.substring(0, 5200);
-            String feedback = "نتيجة الخطوة " + geminiActionCount + ": "
+            lastStepReport = "نتيجة الخطوة " + geminiActionCount + ": "
                     + (actionSuccess ? "نجحت." : "لم تنجح.") + " " + actionResult
-                    + "\nاسم الإجراء: " + action
-                    + "\nالنص المرصود من الشاشة بعد الإجراء:\n" + snapshot
-                    + "\nتابع المهمة بخطوة واحدة فقط أو أرسل done إذا اكتملت. أعد صيغة SHAMLAN_RESULT كما اتفقنا.";
-            sendGeminiMessage(feedback);
+                    + "\nالإجراء: " + action + "\nالشاشة بعد الإجراء:\n" + snapshot
+                    + "\nاختر الخطوة التالية بناءً على الشاشة الحالية فقط.";
+            requestGeminiPlan(lastStepReport);
         };
         handler.postDelayed(geminiContinuation, delay);
         sendResult("الخطوة " + geminiActionCount + ": " + actionResult);
@@ -1085,7 +998,7 @@ public class DeviceAgentService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         AccessibilityNodeInfo field = findEditable(root, true);
         if (field == null) field = findEditable(root, false);
-        if (field == null) return false;
+        if (field == null || isSensitiveField(field)) return false;
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
