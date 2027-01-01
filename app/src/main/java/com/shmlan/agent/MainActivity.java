@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
         stop.setOnClickListener(v -> stopCurrentTask());
 
         TextView agentNote = text(
-                "Gemini يخطط خطوة بخطوة، وSHAMLAN ينفّذ عبر خدمة تسهيل الاستخدام ثم يرسل نتيجة الشاشة للخطوة التالية. قد تتغير آلية العمل إذا تغيّرت واجهة Gemini.",
+                "Gemini API يحلل نص الشاشة ولقطتها، وAL ZAEEM ينفذ إجراءً واحداً ثم يتحقق من النتيجة ويكمل.",
                 12, Color.rgb(132, 148, 164), false);
         LinearLayout.LayoutParams agentNoteLp = params(-1, -2);
         agentNoteLp.topMargin = dp(8);
@@ -270,21 +270,6 @@ public class MainActivity extends Activity {
             startActivity(intent);
         } catch (Exception e) {
             Toast.makeText(this, "تعذر فتح صفحة إنشاء المفتاح.", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void openGemini() {
-        try {
-            Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
-            if (launch == null) {
-                Toast.makeText(this, "ثبّت تطبيق Gemini الرسمي أولاً.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(launch);
-            Toast.makeText(this, "تم فتح تطبيق Gemini. ابدأ المحادثة من حسابك.", Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "تعذر فتح Gemini. افتحه يدوياً ثم ابدأ Live.", Toast.LENGTH_LONG).show();
         }
     }
 
