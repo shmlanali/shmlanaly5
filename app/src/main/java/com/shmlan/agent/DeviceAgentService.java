@@ -465,16 +465,16 @@ public class DeviceAgentService extends AccessibilityService {
     // Starts a user-authorized multi-step task using the installed Gemini Android app.
     private void startGeminiTask(String task) {
         if (task == null || task.trim().isEmpty()) return;
-        if (!GeminiKeyStore.hasKey(this)) {
-            sendResult("أضف مفتاح Gemini API واحفظه من شاشة AL ZAEEM أولاً.");
+        stopAgentTask(null);
+        if (getPackageManager().getLaunchIntentForPackage(GEMINI_PACKAGE) == null) {
+            sendResult("ثبّت تطبيق Google Gemini الرسمي أولاً، ثم سجّل الدخول بحساب Google داخله.");
             return;
         }
         if (!getSharedPreferences("al_zaeem_secure_settings", MODE_PRIVATE)
                 .getBoolean("screen_share_consent", false)) {
-            sendResult("فعّل موافقة إرسال محتوى الشاشة إلى Gemini من شاشة التطبيق أولاً.");
+            sendResult("فعّل موافقة إرسال نص الشاشة إلى محادثة Gemini من إعدادات AL ZAEEM أولاً.");
             return;
         }
-        stopAgentTask(null);
         activeGeminiTask = task.trim();
         geminiTaskActive = true;
         geminiAwaitingReply = false;
@@ -482,8 +482,8 @@ public class DeviceAgentService extends AccessibilityService {
         geminiWaitAttempts = 0;
         lastAgentPayload = "";
         lastStepReport = "لم تبدأ أي خطوة بعد.";
-        sendResult("بدأت المهمة عبر Gemini API داخل AL ZAEEM. سأقرأ الشاشة وأتحقق بعد كل إجراء.");
-        requestGeminiPlan("ابدأ المهمة. اقرأ الشاشة الحالية وحدد أول خطوة لازمة.");
+        sendResult("سأستخدم جلسة Gemini المسجّل فيها حسابك. إذا ظهرت شاشة تسجيل الدخول، أكملها بنفسك.");
+        requestGeminiPlan("ابدأ المهمة. اقرأ حالة الشاشة وحدد أول إجراء.");
     }
 
     private void fallbackToLocal(String task, String reason) {
@@ -505,67 +505,127 @@ public class DeviceAgentService extends AccessibilityService {
         if (message != null && !message.trim().isEmpty()) sendResult(message);
     }
 
-    private interface ScreenshotConsumer {
-        void accept(String imageBase64);
-    }
-
     private void requestGeminiPlan(String executionFeedback) {
         if (!geminiTaskActive || geminiAwaitingReply) return;
-
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        boolean externalWindow = root != null && root.getPackageName() != null
-                && !getPackageName().contentEquals(root.getPackageName());
-        if (externalWindow && containsSensitiveInput(root)) {
-            stopAgentTask("توقفت عند شاشة تحتوي حقلاً لكلمة مرور أو رمز تحقق. أدخل بياناتك بنفسك ثم أعد تشغيل المهمة.");
+        String packageName = root == null || root.getPackageName() == null
+                ? "" : root.getPackageName().toString();
+        if (!GEMINI_PACKAGE.equals(packageName)) {
+            if (!launchPackage(GEMINI_PACKAGE)) {
+                stopAgentTask("تعذر فتح تطبيق Gemini. افتحه وسجّل الدخول بحساب Google ثم أعد المهمة.");
+                return;
+            }
+            geminiAwaitingReply = true;
+            handler.postDelayed(() -> {
+                geminiAwaitingReply = false;
+                requestGeminiPlan(executionFeedback);
+            }, 1800);
+            return;
+        }
+        if (containsSensitiveInput(root)) {
+            stopAgentTask("Gemini يطلب تسجيل الدخول أو إدخال بيانات سرية. أكمل تسجيل الدخول بنفسك داخل Gemini، ثم أعد المهمة.");
             return;
         }
 
-        final String screenText = externalWindow ? readActiveScreen()
-                : "AL ZAEEM control screen is active. No external app screen is being shared.";
-        final String apiKey;
-        try {
-            apiKey = GeminiKeyStore.load(this);
-        } catch (Exception e) {
-            stopAgentTask("تعذر فك تشفير مفتاح Gemini. احفظ المفتاح مرة أخرى من شاشة التطبيق.");
-            return;
-        }
-        if (apiKey == null || apiKey.trim().isEmpty()) {
-            stopAgentTask("مفتاح Gemini غير محفوظ. أضفه من شاشة التطبيق.");
+        String screenText = readActiveScreen();
+        AccessibilityNodeInfo input = findEditable(root, true);
+        if (input == null) input = findEditable(root, false);
+        if (input == null) {
+            if (++geminiWaitAttempts > 30) {
+                stopAgentTask("لم يظهر مربع محادثة Gemini. أكمل تسجيل الدخول أو افتح محادثة جديدة، ثم أعد المهمة.");
+                return;
+            }
+            geminiAwaitingReply = true;
+            handler.postDelayed(() -> {
+                geminiAwaitingReply = false;
+                requestGeminiPlan(executionFeedback);
+            }, 2000);
             return;
         }
 
+        String prompt = buildGeminiUiPrompt(executionFeedback, screenText);
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, prompt);
+        if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            stopAgentTask("تعذر إدخال الطلب في محادثة Gemini. اضغط مربع الكتابة يدوياً ثم أعد المحاولة.");
+            return;
+        }
         geminiAwaitingReply = true;
-        sendResult("Gemini يحلل الشاشة ويحدد الخطوة التالية...");
-        ScreenshotConsumer screenshotConsumer = imageBase64 -> {
+        handler.postDelayed(() -> {
             if (!geminiTaskActive) return;
-            GeminiApiClient.requestPlan(
-                    apiKey,
-                    activeGeminiTask,
-                    executionFeedback == null ? lastStepReport : executionFeedback,
-                    screenText,
-                    imageBase64,
-                    new GeminiApiClient.Callback() {
-                        @Override
-                        public void onSuccess(JSONObject action) {
-                            handler.post(() -> {
-                                if (!geminiTaskActive) return;
-                                geminiAwaitingReply = false;
-                                handleGeminiResponse(action);
-                            });
-                        }
+            boolean sent = clickByText("إرسال") || clickByText("Send")
+                    || clickByText("Submit") || clickByText("إرسال الرسالة");
+            if (!sent) {
+                geminiAwaitingReply = false;
+                stopAgentTask("كتبت المهمة في Gemini لكن لم أتعرف على زر الإرسال. اضغط إرسال يدوياً ثم أعد تشغيل المهمة.");
+                return;
+            }
+            waitForGeminiUiReply(0);
+        }, 450);
+    }
 
-                        @Override
-                        public void onError(String message) {
-                            handler.post(() -> {
-                                if (!geminiTaskActive) return;
-                                geminiAwaitingReply = false;
-                                stopAgentTask("تعذر الحصول على قرار من Gemini: " + message);
-                            });
-                        }
-                    });
-        };
-        if (externalWindow) captureScreenshotBase64(screenshotConsumer);
-        else screenshotConsumer.accept(null);
+    private String buildGeminiUiPrompt(String feedback, String screenText) {
+        return "أنت عقل التخطيط لتطبيق AL ZAEEM AI الذي يتحكم بهاتف Android بموافقة صاحبه.\n"
+                + "المهمة الأصلية: " + activeGeminiTask + "\n"
+                + "نتيجة آخر إجراء: " + (feedback == null ? "بداية المهمة" : feedback) + "\n"
+                + "نص الشاشة الحالي: " + (screenText == null ? "" : screenText) + "\n"
+                + "أعد إجراءً واحداً فقط بصيغة JSON صالحة، ولا تضف أي كلام خارج JSON.\n"
+                + "الصيغة: {\"type\":\"action|done|ask_user\",\"action\":\"open_app|open_url|tap_text|tap_screen|type_text|scroll_down|scroll_up|back|home|read_screen|wait\",\"target\":\"\",\"text\":\"\",\"x\":0,\"y\":0,\"requires_confirmation\":false,\"reason\":\"\",\"summary\":\"\"}.\n"
+                + "لا تدخل كلمات مرور أو OTP أو بيانات دفع. لا تتجاوز CAPTCHA أو MFA. اطلب موافقة قبل الشراء أو الدفع أو التحويل أو الحذف أو النشر أو الإرسال.\n"
+                + "استخدم tap_text للأزرار ذات النص الواضح، وإحداثيات نسبية 0..1000 عند الضرورة. لا تدّع نجاح خطوة قبل أن أرسل لك نتيجة الشاشة.\n"
+                + "ضع النتيجة دائماً داخل سطر يبدأ حرفياً بـ AL_ZAEEM_RESULT: ثم كائن JSON.";
+    }
+
+    private void waitForGeminiUiReply(int attempt) {
+        if (!geminiTaskActive) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        String packageName = root == null || root.getPackageName() == null
+                ? "" : root.getPackageName().toString();
+        if (!GEMINI_PACKAGE.equals(packageName)) {
+            stopAgentTask("غادرت تطبيق Gemini أثناء انتظار الرد. أعد فتح Gemini ثم أعد المهمة.");
+            return;
+        }
+        String screen = readActiveScreen();
+        JSONObject parsed = parseGeminiUiResult(screen);
+        if (parsed != null) {
+            geminiAwaitingReply = false;
+            handleGeminiResponse(parsed);
+            return;
+        }
+        if (attempt >= 90) {
+            geminiAwaitingReply = false;
+            stopAgentTask("لم أستطع قراءة رد Gemini خلال المهلة. تحقق من الاتصال ومن ظهور الرد في المحادثة، ثم أعد المهمة.");
+            return;
+        }
+        geminiInspection = () -> waitForGeminiUiReply(attempt + 1);
+        handler.postDelayed(geminiInspection, 1200);
+    }
+
+    private JSONObject parseGeminiUiResult(String screen) {
+        if (screen == null) return null;
+        int marker = screen.lastIndexOf("AL_ZAEEM_RESULT:");
+        if (marker < 0) return null;
+        int start = screen.indexOf('{', marker);
+        if (start < 0) return null;
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < screen.length(); i++) {
+            char c = screen.charAt(i);
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
+            } else {
+                if (c == '"') inString = true;
+                else if (c == '{') depth++;
+                else if (c == '}' && --depth == 0) {
+                    try { return new JSONObject(screen.substring(start, i + 1)); }
+                    catch (Exception ignored) { return null; }
+                }
+            }
+        }
+        return null;
     }
 
     private void captureScreenshotBase64(ScreenshotConsumer consumer) {
