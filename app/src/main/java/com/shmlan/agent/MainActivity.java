@@ -63,11 +63,11 @@ public class MainActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
 
-        TextView brand = text("SHAMLAN", 13, mint, true);
+        TextView brand = text("AL ZAEEM", 13, mint, true);
         brand.setLetterSpacing(0.20f);
         page.addView(brand);
 
-        TextView title = text("وكيل الهاتف الذكي", 28, Color.WHITE, true);
+        TextView title = text("مساعد التحكم الذكي", 28, Color.WHITE, true);
         LinearLayout.LayoutParams titleLp = params(-1, -2);
         titleLp.topMargin = dp(6);
         page.addView(title, titleLp);
@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
         smartRowLp.topMargin = dp(9);
         page.addView(smartRow, smartRowLp);
 
-        Button smartRun = button("تنفيذ ذكي عبر Gemini", true);
+        Button smartRun = button("تنفيذ ذكي • تلقائي", true);
         smartRow.addView(smartRun, new LinearLayout.LayoutParams(0, -1, 1));
         smartRun.setOnClickListener(v -> submitGeminiTask());
 
