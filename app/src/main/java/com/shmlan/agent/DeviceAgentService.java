@@ -513,7 +513,9 @@ public class DeviceAgentService extends AccessibilityService {
         if (!geminiTaskActive || geminiAwaitingReply) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (containsSensitiveInput(root)) {
+        boolean externalWindow = root != null && root.getPackageName() != null
+                && !getPackageName().contentEquals(root.getPackageName());
+        if (externalWindow && containsSensitiveInput(root)) {
             stopAgentTask("توقفت عند شاشة تحتوي حقلاً لكلمة مرور أو رمز تحقق. أدخل بياناتك بنفسك ثم أعد تشغيل المهمة.");
             return;
         }
@@ -622,14 +624,7 @@ public class DeviceAgentService extends AccessibilityService {
     private boolean containsSensitiveInput(AccessibilityNodeInfo node) {
         if (node == null) return false;
         if (isSensitiveField(node)) return true;
-        CharSequence text = node.getText();
-        CharSequence description = node.getContentDescription();
-        CharSequence hint = Build.VERSION.SDK_INT >= 26 ? node.getHintText() : null;
-        String labels = normalize((text == null ? "" : text.toString()) + " "
-                + (description == null ? "" : description.toString()) + " "
-                + (hint == null ? "" : hint.toString()));
-        if (containsAny(labels, "رمز التحقق", "رمز otp", "verification code", "one time code",
-                "security code", "كلمة المرور", "password")) return true;
+        if (node.isEditable() && isSensitiveField(node)) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
             if (containsSensitiveInput(node.getChild(i))) return true;
         }
@@ -645,8 +640,12 @@ public class DeviceAgentService extends AccessibilityService {
                 || variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
                 || variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD) return true;
         CharSequence hint = Build.VERSION.SDK_INT >= 26 ? node.getHintText() : null;
-        return containsAny(normalize(hint == null ? "" : hint.toString()),
-                "password", "otp", "verification", "رمز التحقق", "كلمة المرور");
+        CharSequence label = node.getText();
+        CharSequence description = node.getContentDescription();
+        String clues = normalize((hint == null ? "" : hint.toString()) + " "
+                + (label == null ? "" : label.toString()) + " "
+                + (description == null ? "" : description.toString()));
+        return containsAny(clues, "password", "otp", "verification", "رمز التحقق", "كلمة المرور");
     }
 
     private void handleGeminiResponse(JSONObject response) {
