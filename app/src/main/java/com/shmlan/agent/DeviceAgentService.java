@@ -476,11 +476,23 @@ public class DeviceAgentService extends AccessibilityService {
         geminiWaitAttempts = 0;
         lastAgentPayload = "";
         if (!launchGeminiApp()) {
-            stopAgentTask("لم أتمكن من فتح تطبيق Gemini. ثبّت التطبيق الرسمي ثم أعد المحاولة.");
+            fallbackToLocal(task, "تعذر فتح Gemini؛ انتقلت إلى الوضع المحلي للأوامر الأساسية.");
             return;
         }
         sendResult("بدأت المهمة. Gemini يخطط، وSHAMLAN ينفّذ ويتحقق من الشاشة بعد كل خطوة.");
         handler.postDelayed(() -> sendGeminiMessage(buildInitialGeminiPrompt()), 2300);
+    }
+
+    // Local fallback is deliberately limited to the built-in allowlisted Arabic commands.
+    // It is not a local language model and must not claim general AI capability.
+    private void fallbackToLocal(String task, String reason) {
+        if (task == null || task.trim().isEmpty()) {
+            stopAgentTask(reason);
+            return;
+        }
+        stopAgentTask(null);
+        sendResult(reason + " يدعم الوضع المحلي أوامر الهاتف الأساسية فقط.");
+        handleCommand(task.trim());
     }
 
     private void stopAgentTask(String message) {
@@ -510,7 +522,7 @@ public class DeviceAgentService extends AccessibilityService {
     }
 
     private String buildInitialGeminiPrompt() {
-        return "أنت محرك التخطيط لوكيل Android اسمه SHAMLAN. المستخدم فوّض هذه المهمة: " + activeGeminiTask
+        return "أنت محرك التخطيط لوكيل Android اسمه AL ZAEEM. المستخدم فوّض هذه المهمة: " + activeGeminiTask
                 + "\nحلّل الشاشة الحالية وحدد خطوة واحدة فقط في كل رد. لا تدّعِ تنفيذ شيء لم تنفذه SHAMLAN. "
                 + "أعد النتيجة كسطر واحد يبدأ حرفياً SHAMLAN_RESULT: ثم كائن JSON صالح فقط. "
                 + "الحقول: type (action أو done أو ask_user)، action، target، text، requires_confirmation، reason، summary. "
@@ -526,7 +538,11 @@ public class DeviceAgentService extends AccessibilityService {
         if (!geminiTaskActive) return;
         if (!isGeminiWindow()) {
             if (!launchGeminiApp()) {
-                stopAgentTask("فقدت الاتصال بتطبيق Gemini. أوقف SHAMLAN المهمة دون تنفيذ خطوة أخرى.");
+                if (geminiActionCount == 0) {
+                    fallbackToLocal(activeGeminiTask, "تعذر الوصول إلى Gemini قبل تنفيذ أي خطوة؛ انتقلت إلى الوضع المحلي.");
+                } else {
+                    stopAgentTask("فُقد الاتصال بـ Gemini بعد بدء التنفيذ. أوقفت المهمة لتجنب تكرار الخطوات.");
+                }
                 return;
             }
             handler.postDelayed(() -> writeGeminiMessage(message, 0), 1700);
@@ -549,7 +565,11 @@ public class DeviceAgentService extends AccessibilityService {
             if (attempt < 3) {
                 handler.postDelayed(() -> writeGeminiMessage(message, attempt + 1), 1200);
             } else {
-                stopAgentTask("لم أتمكن من الوصول إلى نافذة محادثة Gemini. افتح المحادثة ثم أعد تشغيل المهمة.");
+                if (geminiActionCount == 0) {
+                    fallbackToLocal(activeGeminiTask, "لم أتمكن من الوصول إلى محادثة Gemini؛ انتقلت إلى الوضع المحلي.");
+                } else {
+                    stopAgentTask("تعذر الوصول إلى Gemini بعد بدء المهمة. أوقفت التنفيذ لتجنب تكرار الخطوات.");
+                }
             }
             return;
         }
