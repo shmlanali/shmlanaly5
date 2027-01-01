@@ -520,8 +520,6 @@ public class DeviceAgentService extends AccessibilityService {
             return;
         }
 
-        final boolean externalWindow = root != null && root.getPackageName() != null
-                && !getPackageName().contentEquals(root.getPackageName());
         final String screenText = externalWindow ? readActiveScreen()
                 : "AL ZAEEM control screen is active. No external app screen is being shared.";
         final String apiKey;
