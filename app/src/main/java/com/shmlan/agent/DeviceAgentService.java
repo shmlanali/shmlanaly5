@@ -573,6 +573,8 @@ public class DeviceAgentService extends AccessibilityService {
             consumer.accept(null);
             return;
         }
+        final View overlayToHide = floatingOverlay;
+        if (overlayToHide != null) overlayToHide.setVisibility(View.INVISIBLE);
         try {
             takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
                     new TakeScreenshotCallback() {
@@ -610,16 +612,19 @@ public class DeviceAgentService extends AccessibilityService {
                                 if (softwareBitmap != null) softwareBitmap.recycle();
                                 if (hardwareBitmap != null) hardwareBitmap.recycle();
                                 if (buffer != null) buffer.close();
+                                if (overlayToHide != null) overlayToHide.setVisibility(View.VISIBLE);
                             }
                             consumer.accept(encoded);
                         }
 
                         @Override
                         public void onFailure(int errorCode) {
+                            if (overlayToHide != null) overlayToHide.setVisibility(View.VISIBLE);
                             consumer.accept(null);
                         }
                     });
         } catch (Exception e) {
+            if (overlayToHide != null) overlayToHide.setVisibility(View.VISIBLE);
             consumer.accept(null);
         }
     }
