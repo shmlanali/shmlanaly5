@@ -520,7 +520,10 @@ public class DeviceAgentService extends AccessibilityService {
             return;
         }
 
-        final String screenText = readActiveScreen();
+        final boolean externalWindow = root != null && root.getPackageName() != null
+                && !getPackageName().contentEquals(root.getPackageName());
+        final String screenText = externalWindow ? readActiveScreen()
+                : "AL ZAEEM control screen is active. No external app screen is being shared.";
         final String apiKey;
         try {
             apiKey = GeminiKeyStore.load(this);
@@ -535,7 +538,7 @@ public class DeviceAgentService extends AccessibilityService {
 
         geminiAwaitingReply = true;
         sendResult("Gemini يحلل الشاشة ويحدد الخطوة التالية...");
-        captureScreenshotBase64(imageBase64 -> {
+        ScreenshotConsumer screenshotConsumer = imageBase64 -> {
             if (!geminiTaskActive) return;
             GeminiApiClient.requestPlan(
                     apiKey,
@@ -562,7 +565,9 @@ public class DeviceAgentService extends AccessibilityService {
                             });
                         }
                     });
-        });
+        };
+        if (externalWindow) captureScreenshotBase64(screenshotConsumer);
+        else screenshotConsumer.accept(null);
     }
 
     private void captureScreenshotBase64(ScreenshotConsumer consumer) {
